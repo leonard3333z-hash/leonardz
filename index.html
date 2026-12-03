@@ -1,0 +1,1432 @@
+<!DOCTYPE html>
+<html lang="es" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>LeonardPNG — Eliminador de Fondo DTF de Precisión</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'sans-serif'],
+            mono: ['JetBrains Mono', 'monospace'],
+          },
+          colors: {
+            editor: {
+              bg: '#0f1115',
+              panel: '#161920',
+              surface: '#1e222b',
+              border: '#2a303c',
+              accent: '#6366f1',
+              accentHover: '#4f46e5',
+              cyan: '#06b6d4',
+            }
+          }
+        }
+      }
+    }
+  </script>
+  <style>
+    /* Cuadrícula clásica de transparencia */
+    .checkerboard {
+      background-color: #1a1d24;
+      background-image: 
+        linear-gradient(45deg, #252932 25%, transparent 25%), 
+        linear-gradient(-45deg, #252932 25%, transparent 25%), 
+        linear-gradient(45deg, transparent 75%, #252932 75%), 
+        linear-gradient(-45deg, transparent 75%, #252932 75%);
+      background-size: 20px 20px;
+      background-position: 0 0, 0 10px, 10px -10px, -10px 0px;
+    }
+
+    /* Sliders personalizados estilo Photoshop/Photopea */
+    input[type="range"] {
+      -webkit-appearance: none;
+      appearance: none;
+      background: transparent;
+      cursor: pointer;
+    }
+    input[type="range"]::-webkit-slider-runnable-track {
+      height: 6px;
+      border-radius: 999px;
+      background: #2a303c;
+    }
+    input[type="range"]::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      height: 16px;
+      width: 16px;
+      border-radius: 50%;
+      background: #6366f1;
+      border: 2px solid #ffffff;
+      margin-top: -5px;
+      box-shadow: 0 2px 6px rgba(0, 0, 0, 0.5);
+      transition: transform 0.1s ease, background-color 0.15s ease;
+    }
+    input[type="range"]::-webkit-slider-thumb:hover {
+      transform: scale(1.15);
+      background: #818cf8;
+    }
+
+    /* Scrollbar discreta */
+    ::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    ::-webkit-scrollbar-track {
+      background: #0f1115;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: #2a303c;
+      border-radius: 3px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: #3e4759;
+    }
+
+    /* Cursor de pincel flotante */
+    #brushCursor {
+      pointer-events: none;
+      position: fixed;
+      border-radius: 50%;
+      border: 1.5px solid rgba(255, 255, 255, 0.9);
+      box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.8), inset 0 0 0 1px rgba(0, 0, 0, 0.5);
+      transform: translate(-50%, -50%);
+      z-index: 50;
+      display: none;
+    }
+
+    .canvas-no-select {
+      user-select: none;
+      -webkit-user-select: none;
+      touch-action: none;
+    }
+  </style>
+</head>
+<body class="bg-editor-bg text-slate-200 font-sans h-screen flex flex-col overflow-hidden select-none">
+
+  <!-- Cursor visual para Borrador / Restaurador -->
+  <div id="brushCursor"></div>
+
+  <!-- BARRA SUPERIOR (HEADER) -->
+  <header class="h-14 bg-editor-panel border-b border-editor-border px-4 flex items-center justify-between shrink-0 z-20">
+    <!-- Logo y marca -->
+    <div class="flex items-center gap-3">
+      <div class="w-9 h-9 rounded-lg bg-gradient-to-br from-indigo-500 via-purple-500 to-cyan-400 p-[1.5px] shadow-lg shadow-indigo-500/20">
+        <div class="w-full h-full bg-editor-bg rounded-[7px] flex items-center justify-center">
+          <svg class="w-5 h-5 text-indigo-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+            <path d="M12 3l1.912 5.813a2 2 0 001.275 1.275L21 12l-5.813 1.912a2 2 0 00-1.275 1.275L12 21l-1.912-5.813a2 2 0 00-1.275-1.275L3 12l5.813-1.912a2 2 0 001.275-1.275L12 3z" stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>
+        </div>
+      </div>
+      <div>
+        <div class="flex items-center gap-2">
+          <h1 class="text-base font-extrabold tracking-tight text-white">Leonard<span class="text-indigo-400">PNG</span></h1>
+          <span class="text-[10px] font-mono uppercase tracking-wider px-1.5 py-0.5 rounded bg-indigo-500/15 text-indigo-300 border border-indigo-500/30">DTF Studio</span>
+        </div>
+        <p class="text-[11px] text-slate-400 leading-none hidden sm:block">Eliminador de Fondo DTF de Precisión</p>
+      </div>
+    </div>
+
+    <!-- Controles centrales: Historial & Vista Antes/Después -->
+    <div id="topActions" class="hidden items-center gap-1.5 sm:gap-2">
+      <button id="btnUndo" title="Deshacer (Ctrl+Z)" disabled class="p-2 rounded-lg bg-editor-surface hover:bg-slate-700 disabled:opacity-40 disabled:pointer-events-none text-slate-200 border border-editor-border transition flex items-center gap-1.5 text-xs font-medium">
+        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 10h10a8 8 0 018 8v2M3 10l6 6m-6-6l6-6"/></svg>
+        <span class="hidden md:inline">Deshacer</span>
+      </button>
+      <button id="btnRedo" title="Rehacer (Ctrl+Y)" disabled class="p-2 rounded-lg bg-editor-surface hover:bg-slate-700 disabled:opacity-40 disabled:pointer-events-none text-slate-200 border border-editor-border transition flex items-center gap-1.5 text-xs font-medium">
+        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 10h-10a8 8 0 00-8 8v2M21 10l-6 6m6-6l-6-6"/></svg>
+        <span class="hidden md:inline">Rehacer</span>
+      </button>
+
+      <div class="h-5 w-[1px] bg-editor-border mx-1"></div>
+
+      <button id="btnCompare" title="Mantén presionado para ver original" class="px-3 py-2 rounded-lg bg-editor-surface hover:bg-slate-700 active:bg-indigo-600 text-slate-200 border border-editor-border transition flex items-center gap-1.5 text-xs font-medium">
+        <svg class="w-4 h-4 text-cyan-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"/></svg>
+        <span class="hidden sm:inline">Original</span>
+      </button>
+    </div>
+
+    <!-- Botones de Nueva Imagen y Descarga -->
+    <div class="flex items-center gap-2">
+      <label for="fileInput" class="cursor-pointer px-3 py-2 rounded-lg bg-editor-surface hover:bg-slate-700 text-slate-200 border border-editor-border text-xs font-medium transition flex items-center gap-1.5">
+        <svg class="w-4 h-4 text-slate-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12"/></svg>
+        <span class="hidden sm:inline">Abrir Imagen</span>
+      </label>
+      <input id="fileInput" type="file" accept="image/png, image/jpeg, image/webp" class="hidden" />
+
+      <button id="btnDownload" disabled class="px-4 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-500 disabled:opacity-40 disabled:pointer-events-none text-white text-xs font-semibold shadow-lg shadow-indigo-600/25 transition flex items-center gap-1.5">
+        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/></svg>
+        <span>Descargar PNG</span>
+      </button>
+    </div>
+  </header>
+
+  <!-- ÁREA DE TRABAJO PRINCIPAL -->
+  <div class="flex-1 flex flex-col lg:flex-row overflow-hidden relative">
+
+    <!-- BARRA DE HERRAMIENTAS IZQUIERDA -->
+    <aside id="leftToolbar" class="bg-editor-panel border-b lg:border-b-0 lg:border-r border-editor-border flex lg:flex-col items-center justify-center lg:justify-start p-2 gap-1.5 shrink-0 z-10 overflow-x-auto">
+      <button data-tool="wand" class="tool-btn active group relative p-2.5 rounded-xl bg-indigo-600 text-white shadow-md transition flex flex-col items-center gap-1 min-w-[56px]" title="Varita Mágica Manual (W) - Haz clic en huecos internos o fondos">
+        <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 4V2m0 14v-2M8 9h2m10 0h2M17.8 11.8L19 13m-4-9.8L13.8 4.4M3 21l9-9m0 0l2.5 2.5M12 12l-2.5-2.5"/></svg>
+        <span class="text-[10px] font-medium">Varita</span>
+      </button>
+
+      <button data-tool="eraser" class="tool-btn group relative p-2.5 rounded-xl bg-editor-surface hover:bg-slate-700 text-slate-300 transition flex flex-col items-center gap-1 min-w-[56px]" title="Borrador de Precisión (E) - Borra píxeles rebeldes a mano">
+        <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 11l-8-8-8.6 8.6a2 2 0 000 2.8l5.2 5.2c.8.8 2 .8 2.8 0L19 11zm-5 5l6 6H10"/></svg>
+        <span class="text-[10px] font-medium">Borrador</span>
+      </button>
+
+      <button data-tool="restore" class="tool-btn group relative p-2.5 rounded-xl bg-editor-surface hover:bg-slate-700 text-slate-300 transition flex flex-col items-center gap-1 min-w-[56px]" title="Pincel Restaurador (R) - Recupera partes originales">
+        <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z"/></svg>
+        <span class="text-[10px] font-medium">Restaurar</span>
+      </button>
+
+      <button data-tool="pan" class="tool-btn group relative p-2.5 rounded-xl bg-editor-surface hover:bg-slate-700 text-slate-300 transition flex flex-col items-center gap-1 min-w-[56px]" title="Mover / Paneo (Espacio) - Arrastra para explorar el lienzo">
+        <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 11.5V14m0-2.5v-6a1.5 1.5 0 113 0m-3 6a1.5 1.5 0 00-3 0v2a7.5 7.5 0 0015 0v-5a1.5 1.5 0 00-3 0m-6-3V11m0-5.5v-1a1.5 1.5 0 013 0v1m0 0V11m0-5.5a1.5 1.5 0 013 0v3m0 0V11"/></svg>
+        <span class="text-[10px] font-medium">Mover</span>
+      </button>
+
+      <div class="hidden lg:block w-8 h-[1px] bg-editor-border my-1"></div>
+
+      <!-- Cuentagotas rápido de color a eliminar -->
+      <button id="btnEyedropper" class="tool-btn group relative p-2.5 rounded-xl bg-editor-surface hover:bg-slate-700 text-slate-300 transition flex flex-col items-center gap-1 min-w-[56px]" title="Seleccionar color objetivo del lienzo">
+        <div class="relative">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 21a4 4 0 01-4-4V5a2 2 0 012-2h4a2 2 0 012 2v12a4 4 0 01-4 4zm0 0h12a2 2 0 002-2v-4a2 2 0 00-2-2h-2.343M11 7.343l1.657-1.657a2 2 0 012.828 0l2.829 2.829a2 2 0 010 2.828l-8.486 8.485M7 17h.01"/></svg>
+          <span id="targetColorDot" class="w-2.5 h-2.5 rounded-full bg-white border border-black absolute -bottom-0.5 -right-0.5"></span>
+        </div>
+        <span class="text-[10px] font-medium">Color</span>
+      </button>
+    </aside>
+
+    <!-- LIENZO CENTRAL INTERACTIVO -->
+    <main id="viewport" class="flex-1 relative overflow-hidden bg-[#0a0c0f] flex items-center justify-center canvas-no-select">
+      
+      <!-- PANTALLA DE BIENVENIDA / DRAG & DROP -->
+      <div id="dropZone" class="max-w-lg w-full mx-4 p-8 rounded-2xl border-2 border-dashed border-slate-700 hover:border-indigo-500 bg-editor-panel/90 backdrop-blur-sm text-center transition-all duration-200 shadow-2xl cursor-pointer">
+        <div class="w-16 h-16 mx-auto mb-4 rounded-2xl bg-indigo-500/10 border border-indigo-500/30 flex items-center justify-center text-indigo-400">
+          <svg class="w-8 h-8" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12"/></svg>
+        </div>
+        <h2 class="text-xl font-bold text-white mb-2">Arrastra tu diseño aquí para limpiar fondo</h2>
+        <p class="text-sm text-slate-400 mb-6 leading-relaxed">
+          Optimizado para <span class="text-indigo-300 font-medium">estampado DTF</span>. Elimina fondos blancos, huecos internos en letras y halos residuales píxel por píxel.
+        </p>
+        <div class="flex flex-wrap items-center justify-center gap-3">
+          <span class="px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-sm font-semibold shadow-lg shadow-indigo-600/30 transition">
+            Seleccionar Archivo
+          </span>
+          <button id="btnLoadSample" type="button" class="px-4 py-2.5 rounded-xl bg-editor-surface hover:bg-slate-700 text-slate-300 border border-editor-border text-sm font-medium transition">
+            Probar con Diseño DTF
+          </button>
+        </div>
+        <p class="mt-4 text-xs text-slate-500 font-mono">PNG, JPG, WEBP • Procesamiento 100% local sin pérdida</p>
+      </div>
+
+      <!-- CONTENEDOR DEL CANVAS CON ZOOM Y PANEO -->
+      <div id="canvasStage" class="hidden absolute inset-0 overflow-hidden cursor-crosshair">
+        <div id="canvasWrapper" class="absolute origin-top-left shadow-2xl transition-shadow" style="transform: translate(0px, 0px) scale(1);">
+          <!-- Fondo de vista previa (Cuadrícula o color de camiseta) -->
+          <div id="previewBackdrop" class="checkerboard relative">
+            <canvas id="mainCanvas" class="block"></canvas>
+          </div>
+        </div>
+      </div>
+
+      <!-- BARRA FLOTANTE INFERIOR: SELECTOR DE CAMISETA DTF Y ZOOM -->
+      <div id="bottomFloatingBar" class="hidden absolute bottom-4 left-1/2 -translate-x-1/2 bg-editor-panel/95 backdrop-blur-md border border-editor-border px-3.5 py-2 rounded-2xl shadow-2xl flex items-center gap-3 sm:gap-4 z-20 max-w-[95vw]">
+        
+        <!-- Selector de Fondo de Prenda (Prueba DTF) -->
+        <div class="flex items-center gap-1.5">
+          <span class="text-[11px] text-slate-400 font-medium hidden md:inline mr-1">Prenda DTF:</span>
+          <button data-bg="checker" title="Cuadrícula Transparente" class="bg-swatch active w-6 h-6 rounded-full checkerboard border-2 border-indigo-400 shadow-sm transition transform hover:scale-110"></button>
+          <button data-bg="#09090b" title="Camiseta Negra DTF (Detecta halos blancos)" class="bg-swatch w-6 h-6 rounded-full bg-[#09090b] border border-slate-600 shadow-sm transition transform hover:scale-110"></button>
+          <button data-bg="#ffffff" title="Camiseta Blanca" class="bg-swatch w-6 h-6 rounded-full bg-white border border-slate-400 shadow-sm transition transform hover:scale-110"></button>
+          <button data-bg="#dc2626" title="Camiseta Roja" class="bg-swatch w-6 h-6 rounded-full bg-red-600 border border-slate-600 shadow-sm transition transform hover:scale-110"></button>
+          <button data-bg="#52525b" title="Camiseta Gris" class="bg-swatch w-6 h-6 rounded-full bg-zinc-600 border border-slate-500 shadow-sm transition transform hover:scale-110"></button>
+        </div>
+
+        <div class="h-5 w-[1px] bg-editor-border"></div>
+
+        <!-- Controles de Zoom -->
+        <div class="flex items-center gap-1.5">
+          <button id="btnZoomOut" title="Alejar (-)" class="p-1.5 rounded-lg hover:bg-editor-surface text-slate-300 transition">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M20 12H4"/></svg>
+          </button>
+          <span id="zoomLabel" class="text-xs font-mono text-slate-200 min-w-[46px] text-center">100%</span>
+          <button id="btnZoomIn" title="Acercar (+)" class="p-1.5 rounded-lg hover:bg-editor-surface text-slate-300 transition">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"/></svg>
+          </button>
+          <button id="btnZoomFit" title="Ajustar a pantalla" class="px-2 py-1 rounded-lg bg-editor-surface hover:bg-slate-700 text-[11px] font-medium text-slate-300 border border-editor-border transition">
+            Ajustar
+          </button>
+        </div>
+      </div>
+
+      <!-- Notificación flotante (Toast) -->
+      <div id="toast" class="pointer-events-none opacity-0 transition-opacity duration-200 absolute top-4 left-1/2 -translate-x-1/2 bg-slate-900/95 border border-indigo-500/40 text-white text-xs font-medium px-4 py-2 rounded-full shadow-xl z-30 flex items-center gap-2">
+        <span class="w-2 h-2 rounded-full bg-indigo-400"></span>
+        <span id="toastText">Acción aplicada</span>
+      </div>
+    </main>
+
+    <!-- PANEL DERECHO DE PARÁMETROS DTF Y PRECISIÓN -->
+    <aside class="w-full lg:w-80 bg-editor-panel border-t lg:border-t-0 lg:border-l border-editor-border flex flex-col shrink-0 z-10 max-h-[42vh] lg:max-h-none overflow-y-auto">
+      
+      <!-- SECCIÓN 1: ELIMINACIÓN AUTOMÁTICA DE FONDO -->
+      <div class="p-4 border-b border-editor-border">
+        <div class="flex items-center justify-between mb-3">
+          <h3 class="text-xs font-bold uppercase tracking-wider text-slate-300 flex items-center gap-1.5">
+            <svg class="w-4 h-4 text-indigo-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z"/></svg>
+            Eliminación Inteligente
+          </h3>
+          <span id="imgDimensions" class="text-[11px] font-mono text-slate-500">—</span>
+        </div>
+
+        <!-- Modo de eliminación -->
+        <div class="grid grid-cols-2 gap-1.5 p-1 bg-editor-bg rounded-xl border border-editor-border mb-4">
+          <button id="modeConnected" class="mode-btn active py-1.5 px-2 rounded-lg text-[11px] font-semibold bg-indigo-600 text-white transition text-center">
+            Solo Fondo Exterior
+          </button>
+          <button id="modeGlobal" class="mode-btn py-1.5 px-2 rounded-lg text-[11px] font-medium text-slate-400 hover:text-white transition text-center">
+            Todos los Blancos
+          </button>
+        </div>
+
+        <!-- Tolerancia / Umbral de Blanco -->
+        <div class="mb-4">
+          <div class="flex justify-between text-xs mb-1.5">
+            <label for="toleranceSlider" class="text-slate-300 font-medium">Tolerancia de Blanco</label>
+            <span id="toleranceVal" class="font-mono text-indigo-400 font-semibold">35</span>
+          </div>
+          <input id="toleranceSlider" type="range" min="0" max="150" value="35" class="w-full" />
+          <div class="flex justify-between text-[10px] text-slate-500 mt-1">
+            <span>Exacto (0)</span>
+            <span>Crema / Off-white (150)</span>
+          </div>
+        </div>
+
+        <!-- Contracción de Borde (Choke / Erode) -->
+        <div class="mb-4">
+          <div class="flex justify-between text-xs mb-1.5">
+            <label for="chokeSlider" class="text-slate-300 font-medium" title="Contrae los bordes para eliminar el filo blanco en impresión DTF">Contracción Borde (Choke)</label>
+            <span id="chokeVal" class="font-mono text-cyan-400 font-semibold">1 px</span>
+          </div>
+          <input id="chokeSlider" type="range" min="0" max="5" step="1" value="1" class="w-full" />
+          <p class="text-[10px] text-slate-500 mt-1">Come el halo blanco perimetral para camiseta negra.</p>
+        </div>
+
+        <!-- Botón Aplicar Eliminación Automática -->
+        <button id="btnAutoRemove" disabled class="w-full py-2.5 px-4 rounded-xl bg-gradient-to-r from-indigo-600 to-indigo-500 hover:from-indigo-500 hover:to-indigo-400 disabled:opacity-40 disabled:pointer-events-none text-white text-xs font-bold shadow-lg shadow-indigo-600/20 transition flex items-center justify-center gap-2">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 3v4M3 5h4M6 17v4m-2-2h4m5-16l2.286 6.857L21 12l-5.714 2.143L13 21l-2.286-6.857L5 12l5.714-2.143L13 3z"/></svg>
+          <span>Eliminar Fondo Ahora</span>
+        </button>
+      </div>
+
+      <!-- SECCIÓN 2: ACABADO DTF ANTI-HALO (DE-FRINGE) -->
+      <div class="p-4 border-b border-editor-border">
+        <h3 class="text-xs font-bold uppercase tracking-wider text-slate-300 mb-2.5 flex items-center gap-1.5">
+          <svg class="w-4 h-4 text-cyan-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z"/></svg>
+          Limpieza DTF Anti-Residuos
+        </h3>
+        <div class="grid grid-cols-2 gap-2">
+          <button id="btnDefringe" disabled class="py-2 px-2.5 rounded-xl bg-editor-surface hover:bg-slate-700 disabled:opacity-40 text-slate-200 border border-editor-border text-[11px] font-medium transition flex flex-col items-center gap-1 text-center" title="Elimina píxeles semitransparentes blanquecinos en los bordes">
+            <span class="text-cyan-400 font-bold">Descontaminar Halo</span>
+            <span class="text-[10px] text-slate-400">Quita bordes claros</span>
+          </button>
+          <button id="btnCleanSpecks" disabled class="py-2 px-2.5 rounded-xl bg-editor-surface hover:bg-slate-700 disabled:opacity-40 text-slate-200 border border-editor-border text-[11px] font-medium transition flex flex-col items-center gap-1 text-center" title="Elimina puntos blancos aislados de 1 a 4 píxeles">
+            <span class="text-indigo-400 font-bold">Limpiar Motas</span>
+            <span class="text-[10px] text-slate-400">Borra puntos sueltos</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- SECCIÓN 3: AJUSTES DE HERRAMIENTA ACTIVA (VARITA / PINCEL) -->
+      <div class="p-4 flex-1">
+        <h3 id="activeToolTitle" class="text-xs font-bold uppercase tracking-wider text-slate-300 mb-3 flex items-center gap-1.5">
+          <span class="w-2 h-2 rounded-full bg-indigo-500"></span>
+          Ajustes: Varita Mágica
+        </h3>
+
+        <!-- Controles Varita Mágica -->
+        <div id="wandControls" class="space-y-3">
+          <div>
+            <div class="flex justify-between text-xs mb-1.5">
+              <label for="wandTolSlider" class="text-slate-300 font-medium">Tolerancia de Clic</label>
+              <span id="wandTolVal" class="font-mono text-indigo-400 font-semibold">32</span>
+            </div>
+            <input id="wandTolSlider" type="range" min="1" max="150" value="32" class="w-full" />
+          </div>
+          <label class="flex items-center gap-2 text-xs text-slate-300 cursor-pointer pt-1">
+            <input id="wandContiguous" type="checkbox" checked class="rounded bg-editor-bg border-editor-border text-indigo-600 focus:ring-indigo-500" />
+            <span>Solo área contigua (ideal para letras "O", "A")</span>
+          </label>
+          <div class="p-2.5 rounded-xl bg-editor-bg/80 border border-editor-border text-[11px] text-slate-400 leading-relaxed">
+            💡 <strong class="text-slate-200">Tip DTF:</strong> Haz clic dentro de los huecos cerrados de las letras o entre brazos para vaciarlos al instante.
+          </div>
+        </div>
+
+        <!-- Controles Borrador / Restaurador -->
+        <div id="brushControls" class="hidden space-y-4">
+          <div>
+            <div class="flex justify-between text-xs mb-1.5">
+              <label for="brushSizeSlider" class="text-slate-300 font-medium">Tamaño de Pincel</label>
+              <span id="brushSizeVal" class="font-mono text-indigo-400 font-semibold">18 px</span>
+            </div>
+            <input id="brushSizeSlider" type="range" min="1" max="120" value="18" class="w-full" />
+          </div>
+
+          <div>
+            <div class="flex justify-between text-xs mb-1.5">
+              <label for="brushHardnessSlider" class="text-slate-300 font-medium">Dureza del Borde</label>
+              <span id="brushHardnessVal" class="font-mono text-indigo-400 font-semibold">90%</span>
+            </div>
+            <input id="brushHardnessSlider" type="range" min="10" max="100" value="90" class="w-full" />
+            <p class="text-[10px] text-slate-500 mt-1">Para DTF se recomienda dureza alta (85% - 100%) para evitar semi-transparencias.</p>
+          </div>
+        </div>
+
+        <!-- Controles Paneo -->
+        <div id="panControls" class="hidden space-y-2">
+          <div class="p-3 rounded-xl bg-editor-bg/80 border border-editor-border text-xs text-slate-400 leading-relaxed">
+            Arrastra sobre la imagen para desplazarte o usa la <strong class="text-slate-200">rueda del ratón</strong> para hacer zoom de precisión píxel a píxel.
+          </div>
+        </div>
+
+        <!-- Botón Restaurar Imagen Completa -->
+        <div class="mt-6 pt-4 border-t border-editor-border">
+          <button id="btnResetAll" disabled class="w-full py-2 px-3 rounded-xl bg-editor-bg hover:bg-red-950/40 disabled:opacity-40 text-slate-400 hover:text-red-300 border border-editor-border hover:border-red-800/50 text-xs font-medium transition">
+            Restaurar Imagen Original
+          </button>
+        </div>
+      </div>
+
+    </aside>
+  </div>
+
+  <script>
+    /**
+     * LeonardPNG - Motor de Procesamiento DTF en HTML5 Canvas
+     * Manipulación directa de ImageData para eliminación precisa de fondos,
+     * erosión morfológica (choke), descontaminación de halo y varita mágica flood-fill.
+     */
+    (() => {
+      // Referencias DOM
+      const fileInput = document.getElementById('fileInput');
+      const dropZone = document.getElementById('dropZone');
+      const viewport = document.getElementById('viewport');
+      const canvasStage = document.getElementById('canvasStage');
+      const canvasWrapper = document.getElementById('canvasWrapper');
+      const previewBackdrop = document.getElementById('previewBackdrop');
+      const mainCanvas = document.getElementById('mainCanvas');
+      const ctx = mainCanvas.getContext('2d', { willReadFrequently: true });
+
+      const topActions = document.getElementById('topActions');
+      const bottomFloatingBar = document.getElementById('bottomFloatingBar');
+      const brushCursor = document.getElementById('brushCursor');
+      const imgDimensions = document.getElementById('imgDimensions');
+
+      // Botones principales
+      const btnDownload = document.getElementById('btnDownload');
+      const btnUndo = document.getElementById('btnUndo');
+      const btnRedo = document.getElementById('btnRedo');
+      const btnCompare = document.getElementById('btnCompare');
+      const btnAutoRemove = document.getElementById('btnAutoRemove');
+      const btnDefringe = document.getElementById('btnDefringe');
+      const btnCleanSpecks = document.getElementById('btnCleanSpecks');
+      const btnResetAll = document.getElementById('btnResetAll');
+      const btnLoadSample = document.getElementById('btnLoadSample');
+      const btnEyedropper = document.getElementById('btnEyedropper');
+      const targetColorDot = document.getElementById('targetColorDot');
+
+      // Sliders & Controles
+      const toleranceSlider = document.getElementById('toleranceSlider');
+      const toleranceVal = document.getElementById('toleranceVal');
+      const chokeSlider = document.getElementById('chokeSlider');
+      const chokeVal = document.getElementById('chokeVal');
+      const wandTolSlider = document.getElementById('wandTolSlider');
+      const wandTolVal = document.getElementById('wandTolVal');
+      const wandContiguous = document.getElementById('wandContiguous');
+      const brushSizeSlider = document.getElementById('brushSizeSlider');
+      const brushSizeVal = document.getElementById('brushSizeVal');
+      const brushHardnessSlider = document.getElementById('brushHardnessSlider');
+      const brushHardnessVal = document.getElementById('brushHardnessVal');
+
+      // Estado de la aplicación
+      const state = {
+        hasImage: false,
+        fileName: 'diseno-dtf.png',
+        originalImageData: null,
+        history: [],
+        historyIndex: -1,
+        maxHistory: 20,
+        tool: 'wand', // 'wand' | 'eraser' | 'restore' | 'pan' | 'eyedropper'
+        prevTool: 'wand',
+        removalMode: 'connected', // 'connected' | 'global'
+        targetColor: { r: 255, g: 255, b: 255 },
+        zoom: 1,
+        panX: 0,
+        panY: 0,
+        isDragging: false,
+        dragStartX: 0,
+        dragStartY: 0,
+        lastBrushX: null,
+        lastBrushY: null,
+        spacePressed: false,
+      };
+
+      // Mostrar notificación Toast
+      let toastTimeout;
+      function showToast(msg) {
+        const toast = document.getElementById('toast');
+        document.getElementById('toastText').textContent = msg;
+        toast.classList.remove('opacity-0');
+        clearTimeout(toastTimeout);
+        toastTimeout = setTimeout(() => toast.classList.add('opacity-0'), 2200);
+      }
+
+      // Actualizar Transformación de Zoom y Paneo
+      function updateTransform() {
+        canvasWrapper.style.transform = `translate(${state.panX}px, ${state.panY}px) scale(${state.zoom})`;
+        document.getElementById('zoomLabel').textContent = `${Math.round(state.zoom * 100)}%`;
+        updateBrushCursorSize();
+      }
+
+      // Ajustar imagen al centro del viewport
+      function fitImageToViewport() {
+        if (!state.hasImage) return;
+        const vw = viewport.clientWidth;
+        const vh = viewport.clientHeight;
+        const padding = 64;
+        const scaleX = (vw - padding) / mainCanvas.width;
+        const scaleY = (vh - padding) / mainCanvas.height;
+        state.zoom = Math.min(scaleX, scaleY, 1);
+        if (state.zoom < 0.05) state.zoom = 0.05;
+
+        state.panX = (vw - mainCanvas.width * state.zoom) / 2;
+        state.panY = (vh - mainCanvas.height * state.zoom) / 2;
+        updateTransform();
+      }
+
+      // Guardar estado en el historial (Undo/Redo)
+      function pushHistory() {
+        const snapshot = ctx.getImageData(0, 0, mainCanvas.width, mainCanvas.height);
+        if (state.historyIndex < state.history.length - 1) {
+          state.history = state.history.slice(0, state.historyIndex + 1);
+        }
+        state.history.push(snapshot);
+        if (state.history.length > state.maxHistory) {
+          state.history.shift();
+        } else {
+          state.historyIndex++;
+        }
+        updateHistoryButtons();
+      }
+
+      function updateHistoryButtons() {
+        btnUndo.disabled = state.historyIndex <= 0;
+        btnRedo.disabled = state.historyIndex >= state.history.length - 1;
+      }
+
+      function undo() {
+        if (state.historyIndex > 0) {
+          state.historyIndex--;
+          ctx.putImageData(state.history[state.historyIndex], 0, 0);
+          updateHistoryButtons();
+          showToast('Deshecho');
+        }
+      }
+
+      function redo() {
+        if (state.historyIndex < state.history.length - 1) {
+          state.historyIndex++;
+          ctx.putImageData(state.history[state.historyIndex], 0, 0);
+          updateHistoryButtons();
+          showToast('Rehecho');
+        }
+      }
+
+      // Cargar imagen en el editor
+      function loadImageFromSource(img, name = 'diseno-dtf.png') {
+        state.fileName = name.replace(/\.[^/.]+$/, '') + '-sin-fondo.png';
+        mainCanvas.width = img.naturalWidth || img.width;
+        mainCanvas.height = img.naturalHeight || img.height;
+        previewBackdrop.style.width = `${mainCanvas.width}px`;
+        previewBackdrop.style.height = `${mainCanvas.height}px`;
+
+        ctx.clearRect(0, 0, mainCanvas.width, mainCanvas.height);
+        ctx.drawImage(img, 0, 0);
+
+        state.originalImageData = ctx.getImageData(0, 0, mainCanvas.width, mainCanvas.height);
+        state.history = [ctx.getImageData(0, 0, mainCanvas.width, mainCanvas.height)];
+        state.historyIndex = 0;
+        state.hasImage = true;
+
+        // Detectar color predominante de las 4 esquinas como color objetivo
+        detectCornerBackgroundColor();
+
+        // Actualizar UI
+        dropZone.classList.add('hidden');
+        canvasStage.classList.remove('hidden');
+        topActions.classList.remove('hidden');
+        topActions.classList.add('flex');
+        bottomFloatingBar.classList.remove('hidden');
+        bottomFloatingBar.classList.add('flex');
+
+        btnDownload.disabled = false;
+        btnAutoRemove.disabled = false;
+        btnDefringe.disabled = false;
+        btnCleanSpecks.disabled = false;
+        btnResetAll.disabled = false;
+        updateHistoryButtons();
+
+        imgDimensions.textContent = `${mainCanvas.width} × ${mainCanvas.height} px`;
+        fitImageToViewport();
+        showToast('Imagen cargada lista para limpiar');
+      }
+
+      // Detectar color de fondo desde las esquinas
+      function detectCornerBackgroundColor() {
+        const w = mainCanvas.width;
+        const h = mainCanvas.height;
+        const data = state.originalImageData.data;
+        const corners = [
+          0,
+          (w - 1) * 4,
+          ((h - 1) * w) * 4,
+          ((h - 1) * w + (w - 1)) * 4
+        ];
+        // Si la esquina superior izquierda es opaca, tomarla como referencia
+        if (data[3] > 200) {
+          state.targetColor = { r: data[0], g: data[1], b: data[2] };
+        } else {
+          state.targetColor = { r: 255, g: 255, b: 255 };
+        }
+        updateTargetColorUI();
+      }
+
+      function updateTargetColorUI() {
+        const { r, g, b } = state.targetColor;
+        targetColorDot.style.backgroundColor = `rgb(${r}, ${g}, ${b})`;
+      }
+
+      // Manejo de archivo subido o arrastrado
+      function handleFile(file) {
+        if (!file || !file.type.startsWith('image/')) {
+          showToast('Por favor sube una imagen PNG, JPG o WEBP');
+          return;
+        }
+        const reader = new FileReader();
+        reader.onload = (e) => {
+          const img = new Image();
+          img.onload = () => loadImageFromSource(img, file.name);
+          img.src = e.target.result;
+        };
+        reader.readAsDataURL(file);
+      }
+
+      fileInput.addEventListener('change', (e) => {
+        if (e.target.files[0]) handleFile(e.target.files[0]);
+        fileInput.value = '';
+      });
+
+      dropZone.addEventListener('click', (e) => {
+        if (e.target !== btnLoadSample) fileInput.click();
+      });
+
+      // Drag & Drop en toda la ventana
+      window.addEventListener('dragover', (e) => {
+        e.preventDefault();
+        dropZone.classList.add('border-indigo-500', 'bg-indigo-950/20');
+      });
+      window.addEventListener('dragleave', (e) => {
+        e.preventDefault();
+        dropZone.classList.remove('border-indigo-500', 'bg-indigo-950/20');
+      });
+      window.addEventListener('drop', (e) => {
+        e.preventDefault();
+        dropZone.classList.remove('border-indigo-500', 'bg-indigo-950/20');
+        if (e.dataTransfer.files && e.dataTransfer.files[0]) {
+          handleFile(e.dataTransfer.files[0]);
+        }
+      });
+
+      // Generar diseño de prueba DTF con letras cerradas (O, A) y fondo blanco
+      btnLoadSample.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const temp = document.createElement('canvas');
+        temp.width = 900;
+        temp.height = 900;
+        const tctx = temp.getContext('2d');
+
+        // Fondo blanco ligeramente crema (típico de ilustraciones IA)
+        tctx.fillStyle = '#fcfaf5';
+        tctx.fillRect(0, 0, 900, 900);
+
+        // Marco estilo sello DTF
+        tctx.fillStyle = '#ef4444';
+        tctx.beginPath();
+        tctx.roundRect(140, 140, 620, 620, 48);
+        tctx.fill();
+        tctx.lineWidth = 14;
+        tctx.strokeStyle = '#111827';
+        tctx.stroke();
+
+        // Estrella central
+        tctx.fillStyle = '#facc15';
+        tctx.beginPath();
+        for (let i = 0; i < 5; i++) {
+          const a1 = (i * 72 - 90) * Math.PI / 180;
+          const a2 = (i * 72 - 54) * Math.PI / 180;
+          tctx.lineTo(450 + Math.cos(a1) * 140, 360 + Math.sin(a1) * 140);
+          tctx.lineTo(450 + Math.cos(a2) * 60, 360 + Math.sin(a2) * 60);
+        }
+        tctx.closePath();
+        tctx.fill();
+        tctx.lineWidth = 10;
+        tctx.stroke();
+
+        // Texto con huecos cerrados ("DTF PRO") con fondo blanco en los interiores
+        tctx.font = '900 115px Inter, sans-serif';
+        tctx.textAlign = 'center';
+        tctx.fillStyle = '#ffffff';
+        tctx.strokeStyle = '#111827';
+        tctx.lineWidth = 18;
+        tctx.strokeText('DTF PRO', 450, 620);
+        tctx.fillText('DTF PRO', 450, 620);
+
+        // Chispas exteriores blancas con borde negro
+        const sparks = [[110, 220], [790, 250], [120, 680], [780, 660]];
+        sparks.forEach(([sx, sy]) => {
+          tctx.fillStyle = '#fcfaf5';
+          tctx.beginPath();
+          tctx.arc(sx, sy, 28, 0, Math.PI * 2);
+          tctx.fill();
+          tctx.lineWidth = 8;
+          tctx.stroke();
+        });
+
+        loadImageFromSource(temp, 'ejemplo-estampado-dtf.png');
+      });
+
+      // =========================================================================
+      // ALGORITMOS DE PROCESAMIENTO DE PÍXELES PARA DTF
+      // =========================================================================
+
+      // Distancia de color perceptual ponderada
+      function colorDistance(r1, g1, b1, r2, g2, b2) {
+        const dr = r1 - r2;
+        const dg = g1 - g2;
+        const db = b1 - b2;
+        return Math.sqrt(0.299 * dr * dr + 0.587 * dg * dg + 0.114 * db * db);
+      }
+
+      // 1. Eliminación Inteligente de Fondo + Contracción (Choke)
+      function applySmartBackgroundRemoval() {
+        if (!state.hasImage) return;
+        const w = mainCanvas.width;
+        const h = mainCanvas.height;
+        const tolerance = parseInt(toleranceSlider.value, 10);
+        const choke = parseInt(chokeSlider.value, 10);
+        const { r: tr, g: tg, b: tb } = state.targetColor;
+
+        // Partir del estado actual para permitir refinamiento progresivo
+        const imgData = ctx.getImageData(0, 0, w, h);
+        const data = imgData.data;
+
+        if (state.removalMode === 'global') {
+          // Modo Global: borra el color objetivo en toda la imagen (incluidos huecos internos)
+          for (let i = 0; i < data.length; i += 4) {
+            if (data[i + 3] === 0) continue;
+            const dist = colorDistance(data[i], data[i + 1], data[i + 2], tr, tg, tb);
+            if (dist <= tolerance) {
+              data[i + 3] = 0;
+            } else if (dist <= tolerance + 12) {
+              // Suavizado anti-aliasing mínimo
+              const factor = (dist - tolerance) / 12;
+              data[i + 3] = Math.round(data[i + 3] * factor);
+            }
+          }
+        } else {
+          // Modo Conectado: Flood-fill desde todos los bordes exteriores del lienzo
+          const visited = new Uint8Array(w * h);
+          const stack = new Int32Array(w * h);
+          let ptr = 0;
+
+          const trySeed = (x, y) => {
+            const idx = y * w + x;
+            if (visited[idx]) return;
+            const p = idx * 4;
+            if (data[p + 3] === 0) {
+              visited[idx] = 1;
+              stack[ptr++] = idx;
+              return;
+            }
+            const dist = colorDistance(data[p], data[p + 1], data[p + 2], tr, tg, tb);
+            if (dist <= tolerance) {
+              visited[idx] = 1;
+              stack[ptr++] = idx;
+            }
+          };
+
+          // Sembrar bordes superior, inferior, izquierdo y derecho
+          for (let x = 0; x < w; x++) {
+            trySeed(x, 0);
+            trySeed(x, h - 1);
+          }
+          for (let y = 0; y < h; y++) {
+            trySeed(0, y);
+            trySeed(w - 1, y);
+          }
+
+          // BFS/DFS rápido con array tipado
+          while (ptr > 0) {
+            const curr = stack[--ptr];
+            const cx = curr % w;
+            const cy = (curr / w) | 0;
+            const p = curr * 4;
+
+            const dist = colorDistance(data[p], data[p + 1], data[p + 2], tr, tg, tb);
+            if (dist <= tolerance) {
+              data[p + 3] = 0;
+            } else if (dist <= tolerance + 10) {
+              const factor = (dist - tolerance) / 10;
+              data[p + 3] = Math.min(data[p + 3], Math.round(255 * factor));
+              continue; // No propagar más allá del borde suavizado
+            }
+
+            if (cx > 0) {
+              const n = curr - 1;
+              if (!visited[n]) {
+                const np = n * 4;
+                if (data[np + 3] === 0 || colorDistance(data[np], data[np + 1], data[np + 2], tr, tg, tb) <= tolerance + 10) {
+                  visited[n] = 1;
+                  stack[ptr++] = n;
+                }
+              }
+            }
+            if (cx < w - 1) {
+              const n = curr + 1;
+              if (!visited[n]) {
+                const np = n * 4;
+                if (data[np + 3] === 0 || colorDistance(data[np], data[np + 1], data[np + 2], tr, tg, tb) <= tolerance + 10) {
+                  visited[n] = 1;
+                  stack[ptr++] = n;
+                }
+              }
+            }
+            if (cy > 0) {
+              const n = curr - w;
+              if (!visited[n]) {
+                const np = n * 4;
+                if (data[np + 3] === 0 || colorDistance(data[np], data[np + 1], data[np + 2], tr, tg, tb) <= tolerance + 10) {
+                  visited[n] = 1;
+                  stack[ptr++] = n;
+                }
+              }
+            }
+            if (cy < h - 1) {
+              const n = curr + w;
+              if (!visited[n]) {
+                const np = n * 4;
+                if (data[np + 3] === 0 || colorDistance(data[np], data[np + 1], data[np + 2], tr, tg, tb) <= tolerance + 10) {
+                  visited[n] = 1;
+                  stack[ptr++] = n;
+                }
+              }
+            }
+          }
+        }
+
+        // Aplicar Erosión Morfológica (Choke) si choke > 0 para comerse el filo blanco DTF
+        if (choke > 0) {
+          applyAlphaErosion(data, w, h, choke);
+        }
+
+        ctx.putImageData(imgData, 0, 0);
+        pushHistory();
+        showToast(`Fondo eliminado (Tolerancia: ${tolerance}, Choke: ${choke}px)`);
+      }
+
+      // Erosión morfológica del canal Alfa (contrae el borde X píxeles)
+      function applyAlphaErosion(data, w, h, iterations) {
+        let alpha = new Uint8Array(w * h);
+        for (let i = 0; i < w * h; i++) alpha[i] = data[i * 4 + 3];
+
+        for (let step = 0; step < iterations; step++) {
+          const nextAlpha = new Uint8Array(alpha);
+          for (let y = 1; y < h - 1; y++) {
+            const row = y * w;
+            for (let x = 1; x < w - 1; x++) {
+              const idx = row + x;
+              if (alpha[idx] === 0) continue;
+              const minNeighbor = Math.min(
+                alpha[idx - 1],
+                alpha[idx + 1],
+                alpha[idx - w],
+                alpha[idx + w]
+              );
+              if (minNeighbor < 128) {
+                nextAlpha[idx] = 0;
+              }
+            }
+          }
+          alpha = nextAlpha;
+        }
+
+        for (let i = 0; i < w * h; i++) {
+          data[i * 4 + 3] = alpha[i];
+        }
+      }
+
+      // 2. Descontaminar Halo Blanco (De-fringe DTF)
+      function defringeWhiteHalos() {
+        if (!state.hasImage) return;
+        const w = mainCanvas.width;
+        const h = mainCanvas.height;
+        const imgData = ctx.getImageData(0, 0, w, h);
+        const data = imgData.data;
+
+        for (let y = 1; y < h - 1; y++) {
+          for (let x = 1; x < w - 1; x++) {
+            const idx = (y * w + x) * 4;
+            const a = data[idx + 3];
+            if (a === 0) continue;
+
+            // Verificar si está en un borde (algún vecino transparente)
+            const isEdge =
+              data[idx - 4 + 3] < 200 ||
+              data[idx + 4 + 3] < 200 ||
+              data[idx - w * 4 + 3] < 200 ||
+              data[idx + w * 4 + 3] < 200;
+
+            if (isEdge) {
+              const r = data[idx];
+              const g = data[idx + 1];
+              const b = data[idx + 2];
+              // Luminancia alta o semitransparencia blanquecina
+              const luma = 0.299 * r + 0.587 * g + 0.114 * b;
+              if (a < 235 || luma > 205) {
+                data[idx + 3] = 0;
+              }
+            }
+          }
+        }
+
+        ctx.putImageData(imgData, 0, 0);
+        pushHistory();
+        showToast('Halo blanco de borde descontaminado');
+      }
+
+      // 3. Limpiar Motas / Puntos aislados blancos o sueltos
+      function cleanIsolatedSpecks() {
+        if (!state.hasImage) return;
+        const w = mainCanvas.width;
+        const h = mainCanvas.height;
+        const imgData = ctx.getImageData(0, 0, w, h);
+        const data = imgData.data;
+        const visited = new Uint8Array(w * h);
+        const stack = new Int32Array(w * h);
+        let removedClusters = 0;
+
+        for (let i = 0; i < w * h; i++) {
+          if (visited[i] || data[i * 4 + 3] === 0) continue;
+
+          // Encontrar componente conectado opaco
+          let ptr = 0;
+          const cluster = [];
+          visited[i] = 1;
+          stack[ptr++] = i;
+
+          while (ptr > 0) {
+            const curr = stack[--ptr];
+            cluster.push(curr);
+            if (cluster.length > 25) continue; // Si es grande, no es mota
+
+            const cx = curr % w;
+            const cy = (curr / w) | 0;
+            const neighbors = [
+              cx > 0 ? curr - 1 : -1,
+              cx < w - 1 ? curr + 1 : -1,
+              cy > 0 ? curr - w : -1,
+              cy < h - 1 ? curr + w : -1
+            ];
+
+            for (let n of neighbors) {
+              if (n >= 0 && !visited[n] && data[n * 4 + 3] > 0) {
+                visited[n] = 1;
+                stack[ptr++] = n;
+              }
+            }
+          }
+
+          // Si el grupo tiene <= 12 píxeles, eliminarlo
+          if (cluster.length <= 12) {
+            for (let px of cluster) {
+              data[px * 4 + 3] = 0;
+            }
+            removedClusters++;
+          }
+        }
+
+        ctx.putImageData(imgData, 0, 0);
+        pushHistory();
+        showToast(`Se limpiaron ${removedClusters} motas residuales`);
+      }
+
+      // 4. Varita Mágica Manual (Flood Fill en punto clicado)
+      function magicWandAt(startX, startY) {
+        const w = mainCanvas.width;
+        const h = mainCanvas.height;
+        startX = Math.floor(startX);
+        startY = Math.floor(startY);
+        if (startX < 0 || startX >= w || startY < 0 || startY >= h) return;
+
+        const imgData = ctx.getImageData(0, 0, w, h);
+        const data = imgData.data;
+        const startIdx = (startY * w + startX) * 4;
+
+        // Si ya es transparente, no hacer nada
+        if (data[startIdx + 3] === 0) return;
+
+        const sr = data[startIdx];
+        const sg = data[startIdx + 1];
+        const sb = data[startIdx + 2];
+        const tol = parseInt(wandTolSlider.value, 10);
+        const contiguous = wandContiguous.checked;
+
+        if (!contiguous) {
+          for (let i = 0; i < data.length; i += 4) {
+            if (data[i + 3] === 0) continue;
+            if (colorDistance(data[i], data[i + 1], data[i + 2], sr, sg, sb) <= tol) {
+              data[i + 3] = 0;
+            }
+          }
+        } else {
+          const visited = new Uint8Array(w * h);
+          const stack = new Int32Array(w * h);
+          let ptr = 0;
+
+          const startFlat = startY * w + startX;
+          visited[startFlat] = 1;
+          stack[ptr++] = startFlat;
+
+          while (ptr > 0) {
+            const curr = stack[--ptr];
+            const cx = curr % w;
+            const cy = (curr / w) | 0;
+            const p = curr * 4;
+
+            data[p + 3] = 0;
+
+            const neighbors = [
+              cx > 0 ? curr - 1 : -1,
+              cx < w - 1 ? curr + 1 : -1,
+              cy > 0 ? curr - w : -1,
+              cy < h - 1 ? curr + w : -1
+            ];
+
+            for (let n of neighbors) {
+              if (n >= 0 && !visited[n]) {
+                visited[n] = 1;
+                const np = n * 4;
+                if (data[np + 3] > 0) {
+                  const dist = colorDistance(data[np], data[np + 1], data[np + 2], sr, sg, sb);
+                  if (dist <= tol) {
+                    stack[ptr++] = n;
+                  } else if (dist <= tol + 8) {
+                    // Limpieza suave de borde interno
+                    data[np + 3] = Math.round(data[np + 3] * ((dist - tol) / 8));
+                  }
+                }
+              }
+            }
+          }
+        }
+
+        ctx.putImageData(imgData, 0, 0);
+        pushHistory();
+      }
+
+      // 5. Pincel Borrador / Restaurador de Precisión
+      function applyBrushStroke(x0, y0, x1, y1) {
+        const size = parseInt(brushSizeSlider.value, 10);
+        const hardness = parseInt(brushHardnessSlider.value, 10) / 100;
+        const radius = size / 2;
+
+        const dist = Math.hypot(x1 - x0, y1 - y0);
+        const steps = Math.max(1, Math.ceil(dist / Math.max(1, radius * 0.25)));
+
+        if (state.tool === 'eraser') {
+          ctx.save();
+          ctx.globalCompositeOperation = 'destination-out';
+          for (let i = 0; i <= steps; i++) {
+            const t = i / steps;
+            const cx = x0 + (x1 - x0) * t;
+            const cy = y0 + (y1 - y0) * t;
+
+            const grad = ctx.createRadialGradient(cx, cy, radius * hardness * 0.9, cx, cy, radius);
+            grad.addColorStop(0, 'rgba(0,0,0,1)');
+            grad.addColorStop(1, 'rgba(0,0,0,0)');
+
+            ctx.fillStyle = grad;
+            ctx.beginPath();
+            ctx.arc(cx, cy, radius, 0, Math.PI * 2);
+            ctx.fill();
+          }
+          ctx.restore();
+        } else if (state.tool === 'restore' && state.originalImageData) {
+          // Restaurar píxeles desde originalImageData
+          const w = mainCanvas.width;
+          const h = mainCanvas.height;
+          const currentData = ctx.getImageData(0, 0, w, h);
+          const cur = currentData.data;
+          const orig = state.originalImageData.data;
+
+          for (let i = 0; i <= steps; i++) {
+            const t = i / steps;
+            const cx = x0 + (x1 - x0) * t;
+            const cy = y0 + (y1 - y0) * t;
+
+            const minX = Math.max(0, Math.floor(cx - radius));
+            const maxX = Math.min(w - 1, Math.ceil(cx + radius));
+            const minY = Math.max(0, Math.floor(cy - radius));
+            const maxY = Math.min(h - 1, Math.ceil(cy + radius));
+
+            for (let py = minY; py <= maxY; py++) {
+              for (let px = minX; px <= maxX; px++) {
+                const d = Math.hypot(px - cx, py - cy);
+                if (d <= radius) {
+                  const idx = (py * w + px) * 4;
+                  cur[idx] = orig[idx];
+                  cur[idx + 1] = orig[idx + 1];
+                  cur[idx + 2] = orig[idx + 2];
+                  cur[idx + 3] = orig[idx + 3];
+                }
+              }
+            }
+          }
+          ctx.putImageData(currentData, 0, 0);
+        }
+      }
+
+      // Convertir coordenadas de pantalla a coordenadas reales del Canvas
+      function screenToCanvasCoords(clientX, clientY) {
+        const rect = mainCanvas.getBoundingClientRect();
+        const x = ((clientX - rect.left) / rect.width) * mainCanvas.width;
+        const y = ((clientY - rect.top) / rect.height) * mainCanvas.height;
+        return { x, y };
+      }
+
+      // Actualizar tamaño del cursor flotante de pincel
+      function updateBrushCursorSize() {
+        const size = parseInt(brushSizeSlider.value, 10) * state.zoom;
+        brushCursor.style.width = `${Math.max(4, size)}px`;
+        brushCursor.style.height = `${Math.max(4, size)}px`;
+      }
+
+      // =========================================================================
+      // EVENTOS DE INTERACCIÓN SOBRE EL LIENZO (MOUSE Y TÁCTIL)
+      // =========================================================================
+
+      canvasStage.addEventListener('pointerdown', (e) => {
+        if (!state.hasImage) return;
+        canvasStage.setPointerCapture(e.pointerId);
+
+        // Botón central o herramienta Paneo o Barra espaciadora
+        if (e.button === 1 || state.tool === 'pan' || state.spacePressed) {
+          state.isDragging = true;
+          state.dragStartX = e.clientX - state.panX;
+          state.dragStartY = e.clientY - state.panY;
+          canvasStage.style.cursor = 'grabbing';
+          return;
+        }
+
+        const { x, y } = screenToCanvasCoords(e.clientX, e.clientY);
+
+        if (state.tool === 'eyedropper') {
+          const ix = Math.floor(x);
+          const iy = Math.floor(y);
+          if (ix >= 0 && ix < mainCanvas.width && iy >= 0 && iy < mainCanvas.height) {
+            const px = ctx.getImageData(ix, iy, 1, 1).data;
+            if (px[3] > 0) {
+              state.targetColor = { r: px[0], g: px[1], b: px[2] };
+              updateTargetColorUI();
+              showToast(`Color objetivo seleccionado: RGB(${px[0]}, ${px[1]}, ${px[2]})`);
+            }
+          }
+          selectTool(state.prevTool);
+          return;
+        }
+
+        if (state.tool === 'wand') {
+          magicWandAt(x, y);
+        } else if (state.tool === 'eraser' || state.tool === 'restore') {
+          state.isDragging = true;
+          state.lastBrushX = x;
+          state.lastBrushY = y;
+          applyBrushStroke(x, y, x, y);
+        }
+      });
+
+      canvasStage.addEventListener('pointermove', (e) => {
+        // Actualizar posición del cursor de pincel
+        if ((state.tool === 'eraser' || state.tool === 'restore') && !state.spacePressed) {
+          brushCursor.style.display = 'block';
+          brushCursor.style.left = `${e.clientX}px`;
+          brushCursor.style.top = `${e.clientY}px`;
+          updateBrushCursorSize();
+        } else {
+          brushCursor.style.display = 'none';
+        }
+
+        if (!state.isDragging) return;
+
+        if (state.tool === 'pan' || state.spacePressed || e.buttons === 4) {
+          state.panX = e.clientX - state.dragStartX;
+          state.panY = e.clientY - state.dragStartY;
+          updateTransform();
+          return;
+        }
+
+        if (state.tool === 'eraser' || state.tool === 'restore') {
+          const { x, y } = screenToCanvasCoords(e.clientX, e.clientY);
+          applyBrushStroke(state.lastBrushX, state.lastBrushY, x, y);
+          state.lastBrushX = x;
+          state.lastBrushY = y;
+        }
+      });
+
+      canvasStage.addEventListener('pointerup', (e) => {
+        if (!state.isDragging) return;
+        state.isDragging = false;
+        canvasStage.style.cursor = state.tool === 'pan' ? 'grab' : 'crosshair';
+
+        if (state.tool === 'eraser' || state.tool === 'restore') {
+          pushHistory();
+        }
+      });
+
+      canvasStage.addEventListener('pointerleave', () => {
+        brushCursor.style.display = 'none';
+      });
+
+      // Zoom con rueda del ratón centrado en el cursor
+      viewport.addEventListener('wheel', (e) => {
+        if (!state.hasImage) return;
+        e.preventDefault();
+
+        const rect = viewport.getBoundingClientRect();
+        const mouseX = e.clientX - rect.left;
+        const mouseY = e.clientY - rect.top;
+
+        const zoomFactor = e.deltaY < 0 ? 1.15 : 1 / 1.15;
+        const newZoom = Math.min(Math.max(state.zoom * zoomFactor, 0.05), 16);
+
+        state.panX = mouseX - (mouseX - state.panX) * (newZoom / state.zoom);
+        state.panY = mouseY - (mouseY - state.panY) * (newZoom / state.zoom);
+        state.zoom = newZoom;
+
+        updateTransform();
+      }, { passive: false });
+
+      // =========================================================================
+      // CONTROLES DE INTERFAZ Y HERRAMIENTAS
+      // =========================================================================
+
+      function selectTool(toolName) {
+        if (toolName !== 'eyedropper') state.prevTool = toolName;
+        state.tool = toolName;
+
+        document.querySelectorAll('.tool-btn').forEach(btn => {
+          const isMatch = btn.dataset.tool === toolName || (toolName === 'eyedropper' && btn.id === 'btnEyedropper');
+          if (isMatch) {
+            btn.classList.add('bg-indigo-600', 'text-white', 'shadow-md');
+            btn.classList.remove('bg-editor-surface', 'text-slate-300');
+          } else {
+            btn.classList.remove('bg-indigo-600', 'text-white', 'shadow-md');
+            btn.classList.add('bg-editor-surface', 'text-slate-300');
+          }
+        });
+
+        // Mostrar paneles contextuales
+        const wandControls = document.getElementById('wandControls');
+        const brushControls = document.getElementById('brushControls');
+        const panControls = document.getElementById('panControls');
+        const activeToolTitle = document.getElementById('activeToolTitle');
+
+        wandControls.classList.add('hidden');
+        brushControls.classList.add('hidden');
+        panControls.classList.add('hidden');
+
+        if (toolName === 'wand') {
+          wandControls.classList.remove('hidden');
+          activeToolTitle.innerHTML = `<span class="w-2 h-2 rounded-full bg-indigo-500"></span> Ajustes: Varita Mágica`;
+          canvasStage.style.cursor = 'crosshair';
+        } else if (toolName === 'eraser' || toolName === 'restore') {
+          brushControls.classList.remove('hidden');
+          const label = toolName === 'eraser' ? 'Borrador de Precisión' : 'Pincel Restaurador';
+          activeToolTitle.innerHTML = `<span class="w-2 h-2 rounded-full bg-indigo-500"></span> Ajustes: ${label}`;
+          canvasStage.style.cursor = 'none';
+        } else if (toolName === 'pan') {
+          panControls.classList.remove('hidden');
+          activeToolTitle.innerHTML = `<span class="w-2 h-2 rounded-full bg-indigo-500"></span> Navegación y Zoom`;
+          canvasStage.style.cursor = 'grab';
+        } else if (toolName === 'eyedropper') {
+          activeToolTitle.innerHTML = `<span class="w-2 h-2 rounded-full bg-cyan-400"></span> Haz clic en el color de fondo`;
+          canvasStage.style.cursor = 'copy';
+        }
+      }
+
+      document.querySelectorAll('.tool-btn[data-tool]').forEach(btn => {
+        btn.addEventListener('click', () => selectTool(btn.dataset.tool));
+      });
+
+      btnEyedropper.addEventListener('click', () => selectTool('eyedropper'));
+
+      // Modos de eliminación (Conectado vs Global)
+      document.getElementById('modeConnected').addEventListener('click', (e) => {
+        state.removalMode = 'connected';
+        e.target.classList.add('bg-indigo-600', 'text-white', 'font-semibold');
+        e.target.classList.remove('text-slate-400');
+        const other = document.getElementById('modeGlobal');
+        other.classList.remove('bg-indigo-600', 'text-white', 'font-semibold');
+        other.classList.add('text-slate-400');
+      });
+
+      document.getElementById('modeGlobal').addEventListener('click', (e) => {
+        state.removalMode = 'global';
+        e.target.classList.add('bg-indigo-600', 'text-white', 'font-semibold');
+        e.target.classList.remove('text-slate-400');
+        const other = document.getElementById('modeConnected');
+        other.classList.remove('bg-indigo-600', 'text-white', 'font-semibold');
+        other.classList.add('text-slate-400');
+      });
+
+      // Listeners de Sliders
+      toleranceSlider.addEventListener('input', (e) => toleranceVal.textContent = e.target.value);
+      chokeSlider.addEventListener('input', (e) => chokeVal.textContent = `${e.target.value} px`);
+      wandTolSlider.addEventListener('input', (e) => wandTolVal.textContent = e.target.value);
+      brushSizeSlider.addEventListener('input', (e) => {
+        brushSizeVal.textContent = `${e.target.value} px`;
+        updateBrushCursorSize();
+      });
+      brushHardnessSlider.addEventListener('input', (e) => brushHardnessVal.textContent = `${e.target.value}%`);
+
+      // Botones de acción
+      btnAutoRemove.addEventListener('click', applySmartBackgroundRemoval);
+      btnDefringe.addEventListener('click', defringeWhiteHalos);
+      btnCleanSpecks.addEventListener('click', cleanIsolatedSpecks);
+      btnUndo.addEventListener('click', undo);
+      btnRedo.addEventListener('click', redo);
+
+      btnResetAll.addEventListener('click', () => {
+        if (!state.originalImageData) return;
+        ctx.putImageData(state.originalImageData, 0, 0);
+        pushHistory();
+        showToast('Imagen restaurada al original');
+      });
+
+      // Vista Antes / Después (mantener presionado)
+      let tempBeforeBuffer = null;
+      const showOriginalHold = () => {
+        if (!state.hasImage || !state.originalImageData) return;
+        tempBeforeBuffer = ctx.getImageData(0, 0, mainCanvas.width, mainCanvas.height);
+        ctx.putImageData(state.originalImageData, 0, 0);
+      };
+      const hideOriginalHold = () => {
+        if (!tempBeforeBuffer) return;
+        ctx.putImageData(tempBeforeBuffer, 0, 0);
+        tempBeforeBuffer = null;
+      };
+      btnCompare.addEventListener('pointerdown', showOriginalHold);
+      btnCompare.addEventListener('pointerup', hideOriginalHold);
+      btnCompare.addEventListener('pointerleave', hideOriginalHold);
+
+      // Selector de color de vista previa de camiseta DTF
+      document.querySelectorAll('.bg-swatch').forEach(swatch => {
+        swatch.addEventListener('click', () => {
+          document.querySelectorAll('.bg-swatch').forEach(s => {
+            s.classList.remove('border-2', 'border-indigo-400');
+          });
+          swatch.classList.add('border-2', 'border-indigo-400');
+
+          const bg = swatch.dataset.bg;
+          if (bg === 'checker') {
+            previewBackdrop.classList.add('checkerboard');
+            previewBackdrop.style.backgroundColor = '';
+          } else {
+            previewBackdrop.classList.remove('checkerboard');
+            previewBackdrop.style.backgroundColor = bg;
+          }
+        });
+      });
+
+      // Botones de Zoom
+      document.getElementById('btnZoomIn').addEventListener('click', () => {
+        state.zoom = Math.min(state.zoom * 1.25, 16);
+        updateTransform();
+      });
+      document.getElementById('btnZoomOut').addEventListener('click', () => {
+        state.zoom = Math.max(state.zoom / 1.25, 0.05);
+        updateTransform();
+      });
+      document.getElementById('btnZoomFit').addEventListener('click', fitImageToViewport);
+
+      // Descarga directa PNG sin pérdida
+      btnDownload.addEventListener('click', () => {
+        if (!state.hasImage) return;
+        mainCanvas.toBlob((blob) => {
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement('a');
+          a.href = url;
+          a.download = state.fileName;
+          document.body.appendChild(a);
+          a.click();
+          document.body.removeChild(a);
+          URL.revokeObjectURL(url);
+          showToast(`Descargado: ${state.fileName}`);
+        }, 'image/png');
+      });
+
+      // Atajos de teclado profesionales
+      window.addEventListener('keydown', (e) => {
+        if (!state.hasImage) return;
+        if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
+          e.preventDefault();
+          if (e.shiftKey) redo();
+          else undo();
+        } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y') {
+          e.preventDefault();
+          redo();
+        } else if (e.code === 'Space' && !state.spacePressed) {
+          state.spacePressed = true;
+          canvasStage.style.cursor = 'grab';
+        } else if (e.key.toLowerCase() === 'w') {
+          selectTool('wand');
+        } else if (e.key.toLowerCase() === 'e') {
+          selectTool('eraser');
+        } else if (e.key.toLowerCase() === 'r') {
+          selectTool('restore');
+        }
+      });
+
+      window.addEventListener('keyup', (e) => {
+        if (e.code === 'Space') {
+          state.spacePressed = false;
+          canvasStage.style.cursor = state.tool === 'pan' ? 'grab' : 'crosshair';
+        }
+      });
+
+      window.addEventListener('resize', () => {
+        if (state.hasImage) fitImageToViewport();
+      });
+    })();
+  </script>
+</body>
+</html>
